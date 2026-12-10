@@ -2,7 +2,7 @@
 #include <string.h>
 #include "../pages/saved_tag_read.h"
 #include "hf14a_type.h"
-#include "mifare_cmd.h"
+#include "pm3_cmd.h"
 #include "proxmark5_frame.h"
 #include "simple_readers.h"
 
