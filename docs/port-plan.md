@@ -109,7 +109,8 @@ Reordered so iCLASS and MIFARE (both HF) come first.
    PACS credential (FC/CN) from block 7: a bundled DES/3DES
    (`readers/des.c`, FIPS-tested) decrypts it with a user-supplied
    `iclass_decryptionkey.bin`, and `readers/wiegand.c` reads the FC/CN for
-   H10301/H10306/H10304. The key file is never bundled)*.
+   H10301/H10306/H10304. The key file is never bundled. Confirmed on
+   hardware: a 3DES-encrypted card decoded to H10301 FC 203 CN 27482)*.
 3. **Auto.** One button that runs the HF checks, then the LF checks, and shows
    the first match with Save and Emulate. HF: 14a (typed), iCLASS, then ISO
    15693, 14443-B, LEGIC, FeliCa. LF: one capture against all of the Flipper's
