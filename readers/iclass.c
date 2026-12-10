@@ -131,7 +131,7 @@ static bool iclass_load_key(uint8_t key[16]) {
     bool ok = false;
     for(size_t i = 0; i < COUNT_OF(paths) && !ok; i++) {
         File* file = storage_file_alloc(storage);
-        if(storage_file_open(file, paths[i], FSAM_READ, FSOM_OPENING_EXISTING)) {
+        if(storage_file_open(file, paths[i], FSAM_READ, FSOM_OPEN_EXISTING)) {
             ok = storage_file_read(file, key, 16) == 16;
         }
         storage_file_close(file);
