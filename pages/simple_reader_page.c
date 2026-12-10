@@ -10,6 +10,7 @@
 typedef struct {
     const SimpleReader* reader;
     bool running;
+    bool emulating;
     int status;
     SimpleReaderResult result;
 } SimpleReaderModel;
@@ -19,6 +20,7 @@ struct SimpleReaderPage {
     FuriThread* worker;
     // The view model lock protects the worker state.
     const SimpleReader* next_reader;
+    bool next_is_emulate;
     volatile bool cancel;
 };
 
@@ -33,6 +35,13 @@ static void simple_reader_draw(Canvas* canvas, void* context) {
     if(model->running) {
         canvas_draw_str(canvas, 4, 27, model->reader->prompt);
         canvas_draw_str(canvas, 4, 40, "Reading...");
+        return;
+    }
+
+    if(model->emulating) {
+        canvas_draw_str(canvas, 4, 27, "Emulating card");
+        canvas_draw_str(canvas, 4, 40, "PM5 is the tag");
+        elements_button_center(canvas, "Stop");
         return;
     }
 
@@ -79,6 +88,9 @@ static void simple_reader_draw(Canvas* canvas, void* context) {
     if(model->status == PM3_SUCCESS && model->reader->save) {
         elements_button_right(canvas, "Save");
     }
+    if(model->status == PM3_SUCCESS && model->reader->emulate) {
+        elements_button_left(canvas, "Emulate");
+    }
 }
 
 static int32_t simple_reader_worker(void* context) {
@@ -86,13 +98,31 @@ static int32_t simple_reader_worker(void* context) {
     for(;;) {
         SimpleReaderModel* model = view_get_model(page->view);
         const SimpleReader* reader = page->next_reader;
+        bool emulate = page->next_is_emulate;
+        const uint8_t* emu_data = model->result.data;
+        size_t emu_len = model->result.data_len;
         page->next_reader = NULL;
+        page->next_is_emulate = false;
         if(!reader) {
             view_commit_model(page->view, false);
             return 0;
         }
         page->cancel = false;
         view_commit_model(page->view, false);
+
+        if(emulate) {
+            int status = PM3_EOPABORTED;
+            if(proxmark5_frame_begin_operation(&page->cancel)) {
+                status = reader->emulate ? reader->emulate(emu_data, emu_len, &page->cancel) :
+                                           PM3_ENOTIMPL;
+                proxmark5_frame_end_operation();
+            }
+            model = view_get_model(page->view);
+            model->emulating = false;
+            model->status = status;
+            view_commit_model(page->view, !page->cancel);
+            continue;
+        }
 
         SimpleReaderResult result = {0};
         int status = PM3_EOPABORTED;
@@ -118,11 +148,13 @@ static int32_t simple_reader_worker(void* context) {
 void simple_reader_page_start(SimpleReaderPage* page, const SimpleReader* reader) {
     SimpleReaderModel* model = view_get_model(page->view);
     page->next_reader = reader;
+    page->next_is_emulate = false;
     page->cancel = true;
     free(model->result.data);
     model->result = (SimpleReaderResult){0};
     model->reader = reader;
     model->running = true;
+    model->emulating = false;
     view_commit_model(page->view, true);
     simple_reader_page_tick(page);
 }
@@ -145,28 +177,55 @@ void simple_reader_page_tick(SimpleReaderPage* page) {
 void simple_reader_page_stop(SimpleReaderPage* page) {
     SimpleReaderModel* model = view_get_model(page->view);
     page->next_reader = NULL;
+    page->next_is_emulate = false;
     page->cancel = true;
     model->running = false;
+    model->emulating = false;
     free(model->result.data);
     model->result = (SimpleReaderResult){0};
     view_commit_model(page->view, false);
 }
 
+// Begin emulating the last-read card. Spawns the worker in emulate mode.
+static void simple_reader_page_emulate(SimpleReaderPage* page) {
+    SimpleReaderModel* model = view_get_model(page->view);
+    bool ok = !model->running && !model->emulating && model->status == PM3_SUCCESS &&
+              model->reader && model->reader->emulate;
+    if(ok) {
+        page->next_reader = model->reader;
+        page->next_is_emulate = true;
+        page->cancel = false;
+        model->emulating = true;
+    }
+    view_commit_model(page->view, ok);
+    if(ok) simple_reader_page_tick(page);
+}
+
 static bool simple_reader_input(InputEvent* event, void* context) {
     SimpleReaderPage* page = context;
     if(event->type != InputTypeShort) return false;
+
+    // While emulating, only Back (handled by navigation) does anything.
+    SimpleReaderModel* busy = view_get_model(page->view);
+    bool emulating = busy->emulating || busy->running;
+    view_commit_model(page->view, false);
+    if(emulating) return event->key != InputKeyBack;
+
+    if(event->key == InputKeyLeft) {
+        simple_reader_page_emulate(page);
+        return true;
+    }
     if(event->key == InputKeyRight) {
         SimpleReaderModel* model = view_get_model(page->view);
         const SimpleReader* reader = model->reader;
-        const uint8_t* data =
-            !model->running && model->status == PM3_SUCCESS ? model->result.data : NULL;
+        const uint8_t* data = model->status == PM3_SUCCESS ? model->result.data : NULL;
         view_commit_model(page->view, false);
         if(data && reader && reader->save) reader->save(data);
         return true;
     }
     if(event->key != InputKeyOk) return false;
     SimpleReaderModel* model = view_get_model(page->view);
-    const SimpleReader* reader = model->running ? NULL : model->reader;
+    const SimpleReader* reader = model->reader;
     view_commit_model(page->view, false);
     if(reader) simple_reader_page_start(page, reader);
     return true;

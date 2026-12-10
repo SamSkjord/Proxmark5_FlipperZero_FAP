@@ -6,6 +6,7 @@
 #include "proxmark5_com.h"
 #include "proxmark5_frame.h"
 #include "pm3_cmd.h"
+#include "../readers/hf14a_type.h"
 
 typedef enum {
     ReadHf14aPageStateIdle,
@@ -198,6 +199,12 @@ static void read_hf14a_page_draw_callback(Canvas* canvas, void* context) {
             model->card.atqa[0],
             model->card.sak);
         canvas_draw_str(canvas, 4, long_uid ? 49 : 42, line);
+        uint16_t atqa = (uint16_t)model->card.atqa[1] << 8 | model->card.atqa[0];
+        canvas_draw_str(
+            canvas,
+            4,
+            long_uid ? 60 : 53,
+            hf14a_card_type(atqa, model->card.sak, model->card.ats_len > 0));
         break;
     }
     case ReadHf14aPageStateNotFound:
