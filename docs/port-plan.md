@@ -123,9 +123,12 @@ Reordered so iCLASS and MIFARE (both HF) come first.
    to)*. Then ISO 14443-A UID, MIFARE Classic/Ultralight from a dump
    (`CMD_HF_MIFARE_EML_MEMSET` + `CMD_HF_MIFARE_SIMULATE`), then LF (EM4100,
    HID, Indala and the rest).
-5. **Full dumps.** MIFARE Classic via the device-side default-key check to
-   read every sector; iCLASS and Ultralight/NTAG dumps. Makes Emulate useful
-   beyond the UID.
+5. **Full dumps.** MIFARE Classic *(done: `readers/mifare.c`, the "MIFARE
+   Classic" reader selects the card, reads every block with the default key
+   (A then B) via `CMD_HF_MIFARE_READBL`, shows UID/type/blocks-read and saves
+   as `SavedTagMifareClassic`)*. Still to do: MIFARE emulate
+   (`CMD_HF_MIFARE_EML_MEMSET` + `CMD_HF_MIFARE_SIMULATE`), and iCLASS and
+   Ultralight/NTAG dumps.
 6. **Stretch.** MIFARE key recovery (darkside, nested). More Proxmark3-only LF
    protocols through `lfdemod.c`. The `lf search -u` scan for unknown tags.
    The plugin loader, if per-protocol RAM becomes the limit.
