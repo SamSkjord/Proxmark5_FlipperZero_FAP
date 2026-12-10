@@ -102,9 +102,9 @@ Reordered so iCLASS and MIFARE (both HF) come first.
    presence + CSN via `CMD_HF_ICLASS_READER` *(done: `readers/iclass.c`, the
    "iCLASS Reader" entry, saved as `SavedTagIclass`; confirmed on hardware,
    CSN + config read on the first try. Now also reads the public header
-   (e-purse + AIA) and saves it as a 48-byte dump)*. Still to do: the
-   authenticated application-block dump (blocks 6+) via `CMD_HF_ICLASS_DUMP`,
-   which needs the card's key.
+   (e-purse + AIA) and saves it as a 48-byte dump, and attempts a full dump
+   with the default key via `CMD_HF_ICLASS_DUMP`, falling back to the public
+   header when the card is keyed differently)*.
 3. **Auto.** One button that runs the HF checks, then the LF checks, and shows
    the first match with Save and Emulate. HF: 14a (typed), iCLASS, then ISO
    15693, 14443-B, LEGIC, FeliCa. LF: one capture against all of the Flipper's

@@ -58,4 +58,32 @@ typedef struct {
     } header;
 } PACKED iclass_card_select_resp_t;
 
+// iCLASS auth request, shared by the dump/read/write commands.
+typedef struct {
+    uint8_t key[8];
+    bool use_raw;
+    bool use_elite;
+    bool use_credit_key;
+    bool use_replay;
+    bool send_reply;
+    bool do_auth;
+    bool shallow_mod;
+    uint8_t blockno;
+} PACKED iclass_auth_req_t;
+
+// CMD_HF_ICLASS_DUMP request: auth, then the page and block range to read.
+typedef struct {
+    iclass_auth_req_t req;
+    uint8_t page;
+    uint8_t start_block;
+    uint8_t end_block;
+} PACKED iclass_dump_req_t;
+
+// CMD_HF_ICLASS_DUMP reply: the blocks are left in BigBuf at bb_offset.
+typedef struct {
+    bool isOK;
+    uint16_t block_cnt;
+    uint32_t bb_offset;
+} PACKED iclass_dump_resp_t;
+
 #endif
