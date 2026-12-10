@@ -100,7 +100,8 @@ Reordered so iCLASS and MIFARE (both HF) come first.
    HF 14a read screen. *(done: `readers/hf14a_type.c`,
    `tests/hf14a_type_test.py`, wired into `read_hf14a_page.c`.)* iCLASS
    presence + CSN via `CMD_HF_ICLASS_READER` *(done: `readers/iclass.c`, the
-   "iCLASS Reader" entry, saved as `SavedTagIclass`; untested on hardware)*.
+   "iCLASS Reader" entry, saved as `SavedTagIclass`; confirmed on hardware,
+   CSN + config read on the first try)*.
 3. **Auto.** One button that runs the HF checks, then the LF checks, and shows
    the first match with Save and Emulate. HF: 14a (typed), iCLASS, then ISO
    15693, 14443-B, LEGIC, FeliCa. LF: one capture against all of the Flipper's
