@@ -105,7 +105,11 @@ Reordered so iCLASS and MIFARE (both HF) come first.
    (e-purse + AIA) and saves it as a 48-byte dump, and attempts a full dump
    with the default key via `CMD_HF_ICLASS_DUMP`, falling back to the public
    header when the card is keyed differently. Confirmed on hardware: a 2K card
-   dumped all 32 blocks on the default key, saved and reopened)*.
+   dumped all 32 blocks on the default key, saved and reopened. Decodes the
+   PACS credential (FC/CN) from block 7: a bundled DES/3DES
+   (`readers/des.c`, FIPS-tested) decrypts it with a user-supplied
+   `iclass_decryptionkey.bin`, and `readers/wiegand.c` reads the FC/CN for
+   H10301/H10306/H10304. The key file is never bundled)*.
 3. **Auto.** One button that runs the HF checks, then the LF checks, and shows
    the first match with Save and Emulate. HF: 14a (typed), iCLASS, then ISO
    15693, 14443-B, LEGIC, FeliCa. LF: one capture against all of the Flipper's

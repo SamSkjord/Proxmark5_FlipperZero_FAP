@@ -1,10 +1,20 @@
 #include <furi.h>
+#include <storage/storage.h>
 #include <string.h>
 #include "../pages/saved_tag_read.h"
 #include "bigbuf.h"
+#include "des.h"
 #include "iclass_cmd.h"
 #include "proxmark5_frame.h"
 #include "simple_readers.h"
+#include "wiegand.h"
+
+// AA1 block-7 transport encryption, from block 6 byte 7 low 2 bits.
+#define ICLASS_ENC_NONE      0U
+#define ICLASS_ENC_RFU       1U
+#define ICLASS_ENC_DES       2U
+#define ICLASS_ENC_3DES      3U
+#define ICLASS_KEY_FILE      "iclass_decryptionkey.bin"
 
 #define ICLASS_CSN_SIZE    8U
 #define ICLASS_CONFIG_SIZE 8U
@@ -110,6 +120,50 @@ static int iclass_dump_default(const uint8_t* config, uint8_t* out, uint32_t* ou
     return PM3_SUCCESS;
 }
 
+// Load the 16-byte transport key the user supplies, from the app's data folder
+// or next to the FAP. Returns false when no key file is present.
+static bool iclass_load_key(uint8_t key[16]) {
+    static const char* const paths[] = {
+        APP_DATA_PATH(ICLASS_KEY_FILE),
+        EXT_PATH("apps/RFID/" ICLASS_KEY_FILE),
+    };
+    Storage* storage = furi_record_open(RECORD_STORAGE);
+    bool ok = false;
+    for(size_t i = 0; i < COUNT_OF(paths) && !ok; i++) {
+        File* file = storage_file_alloc(storage);
+        if(storage_file_open(file, paths[i], FSAM_READ, FSOM_OPENING_EXISTING)) {
+            ok = storage_file_read(file, key, 16) == 16;
+        }
+        storage_file_close(file);
+        storage_file_free(file);
+    }
+    furi_record_close(RECORD_STORAGE);
+    return ok;
+}
+
+// Decode the PACS credential from a full dump into `card`. Returns 1 on a
+// decoded credential, 0 when block 7 is empty, or -1 when it is encrypted and
+// no key file is available.
+static int iclass_decode_pacs(const uint8_t* dump, WiegandCard* card) {
+    uint8_t mode = dump[(6 * ICLASS_BLOCK_SIZE) + 7] & 0x03;
+    const uint8_t* b7 = dump + (7 * ICLASS_BLOCK_SIZE);
+    uint8_t plain[ICLASS_BLOCK_SIZE];
+
+    if(mode == ICLASS_ENC_NONE || mode == ICLASS_ENC_RFU) {
+        memcpy(plain, b7, sizeof(plain));
+    } else {
+        uint8_t key[16];
+        if(!iclass_load_key(key)) return -1;
+        if(mode == ICLASS_ENC_DES)
+            des_ecb(key, b7, plain, true);
+        else
+            des3_2key_ecb(key, b7, plain, true);
+    }
+
+    *card = wiegand_from_block(plain);
+    return card->bits ? 1 : 0;
+}
+
 static void iclass_hex_line(char* line, const char* label, const uint8_t* bytes, size_t count) {
     int n = snprintf(line, SIMPLE_READER_LINE_SIZE, "%s", label);
     for(size_t i = 0; i < count && n < (int)SIMPLE_READER_LINE_SIZE - 2; i++)
@@ -135,14 +189,32 @@ static int iclass_read(SimpleReaderResult* result) {
     const uint8_t* h = result->data;
     iclass_hex_line(result->lines[0], "CSN: ", h, ICLASS_CSN_SIZE);
     iclass_hex_line(result->lines[1], "Cfg: ", h + ICLASS_CSN_SIZE, ICLASS_CONFIG_SIZE);
-    if(g_iclass_dump_size > ICLASS_HEADER_SIZE) {
-        snprintf(
-            result->lines[2],
-            SIMPLE_READER_LINE_SIZE,
-            "Dumped %lu blocks",
-            (unsigned long)(g_iclass_dump_size / ICLASS_BLOCK_SIZE));
+
+    char* line2 = result->lines[2];
+    if(g_iclass_dump_size <= ICLASS_HEADER_SIZE) {
+        iclass_hex_line(line2, "ePrs: ", h + ICLASS_EPURSE_OFF, 8);
     } else {
-        iclass_hex_line(result->lines[2], "ePrs: ", h + ICLASS_EPURSE_OFF, 8);
+        WiegandCard card;
+        int pacs = iclass_decode_pacs(h, &card);
+        if(pacs == 1 && card.known) {
+            snprintf(
+                line2,
+                SIMPLE_READER_LINE_SIZE,
+                "%s FC:%lu CN:%lu",
+                card.format,
+                (unsigned long)card.fc,
+                (unsigned long)card.cn);
+        } else if(pacs == 1) {
+            snprintf(line2, SIMPLE_READER_LINE_SIZE, "Wiegand %u-bit", card.bits);
+        } else if(pacs < 0) {
+            snprintf(line2, SIMPLE_READER_LINE_SIZE, "PACS enc (no key)");
+        } else {
+            snprintf(
+                line2,
+                SIMPLE_READER_LINE_SIZE,
+                "Dumped %lu blocks",
+                (unsigned long)(g_iclass_dump_size / ICLASS_BLOCK_SIZE));
+        }
     }
     result->line_count = 3;
     return PM3_SUCCESS;
