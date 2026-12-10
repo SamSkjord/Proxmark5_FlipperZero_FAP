@@ -116,10 +116,13 @@ Reordered so iCLASS and MIFARE (both HF) come first.
    15693, 14443-B, LEGIC, FeliCa. LF: one capture against all of the Flipper's
    LF decoders *(done as the "LF Search" reader, `readers/lf_auto.c`)*, then
    Hitag2, T5577, EM4x50.
-4. **Emulate.** ISO 14443-A UID, MIFARE Classic/Ultralight from a dump
-   (`CMD_HF_MIFARE_EML_MEMSET` + `CMD_HF_MIFARE_SIMULATE`), iCLASS
-   (`CMD_HF_ICLASS_SIMULATE`), then LF (EM4100, HID, Indala and the rest).
-   Runs until Back (`CMD_BREAK_LOOP`).
+4. **Emulate.** iCLASS from a dump *(done: load the card image into PM5
+   emulator memory with `CMD_HF_ICLASS_EML_MEMSET`, run full simulation with
+   `CMD_HF_ICLASS_SIMULATE`, stop with `CMD_BREAK_LOOP`; the "Emulate" button on
+   the reader result screen. Untested on hardware: needs a reader to present
+   to)*. Then ISO 14443-A UID, MIFARE Classic/Ultralight from a dump
+   (`CMD_HF_MIFARE_EML_MEMSET` + `CMD_HF_MIFARE_SIMULATE`), then LF (EM4100,
+   HID, Indala and the rest).
 5. **Full dumps.** MIFARE Classic via the device-side default-key check to
    read every sector; iCLASS and Ultralight/NTAG dumps. Makes Emulate useful
    beyond the UID.

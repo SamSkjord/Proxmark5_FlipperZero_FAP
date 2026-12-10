@@ -86,4 +86,24 @@ typedef struct {
     uint32_t bb_offset;
 } PACKED iclass_dump_resp_t;
 
+#define ICLASS_SIM_MODE_FULL 3 // simulate the whole card from emulator memory
+
+// CMD_HF_ICLASS_EML_MEMSET request: write len bytes of a card image into the
+// PM5 emulator memory at offset; the data follows the header.
+typedef struct {
+    uint16_t offset;
+    uint16_t len;
+    uint8_t data[];
+} PACKED iclass_eml_memset_t;
+
+// CMD_HF_ICLASS_SIMULATE request: a simulation mode, a count of CSNs, and the
+// CSNs themselves. Full mode takes the card from emulator memory.
+typedef struct {
+    uint8_t sim_type;
+    uint8_t num_csns;
+    uint8_t send_reply;
+    uint8_t rfu;
+    uint8_t csns[];
+} PACKED iclass_sim_t;
+
 #endif

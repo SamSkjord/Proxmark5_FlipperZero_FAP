@@ -5,6 +5,7 @@
 #include "bigbuf.h"
 #include "des.h"
 #include "iclass_cmd.h"
+#include "proxmark5_alloc.h"
 #include "proxmark5_frame.h"
 #include "simple_readers.h"
 #include "wiegand.h"
@@ -186,6 +187,7 @@ static int iclass_read(SimpleReaderResult* result) {
         g_iclass_dump_size = ICLASS_HEADER_SIZE;
     }
 
+    result->data_len = g_iclass_dump_size;
     const uint8_t* h = result->data;
     iclass_hex_line(result->lines[0], "CSN: ", h, ICLASS_CSN_SIZE);
     iclass_hex_line(result->lines[1], "Cfg: ", h + ICLASS_CSN_SIZE, ICLASS_CONFIG_SIZE);
@@ -220,6 +222,57 @@ static int iclass_read(SimpleReaderResult* result) {
     return PM3_SUCCESS;
 }
 
+// Load a saved card image into the PM5 emulator memory and run full iCLASS
+// simulation until the caller cancels, which stops the PM5's sim loop with
+// CMD_BREAK_LOOP. Copies the image first so the page's buffer may be freed.
+static int iclass_emulate(const uint8_t* data, size_t len, const volatile bool* cancel) {
+    if(len < ICLASS_BLOCK_SIZE || len > ICLASS_DUMP_MAX) return PM3_EINVARG;
+
+    size_t memset_size = sizeof(iclass_eml_memset_t) + len;
+    iclass_eml_memset_t* mem = proxmark5_try_alloc(memset_size);
+    PacketResponseNG* reply = proxmark5_try_alloc(sizeof(PacketResponseNG));
+    int status = PM3_EMALLOC;
+    if(!mem || !reply) goto done;
+
+    mem->offset = 0;
+    mem->len = (uint16_t)len;
+    memcpy(mem->data, data, len); // copy-first: the page may now free its buffer
+
+    clearCommandBuffer();
+    status = PM3_EIO;
+    if(!SendCommandNG(CMD_HF_ICLASS_EML_MEMSET, (uint8_t*)mem, memset_size)) goto done;
+    if(!WaitForResponseTimeout(CMD_HF_ICLASS_EML_MEMSET, reply, ICLASS_TIMEOUT_MS)) {
+        status = PM3_ETIMEOUT;
+        goto done;
+    }
+    if(reply->status != PM3_SUCCESS) {
+        status = reply->status;
+        goto done;
+    }
+
+    uint8_t sim[sizeof(iclass_sim_t) + ICLASS_CSN_SIZE];
+    iclass_sim_t* req = (iclass_sim_t*)sim;
+    req->sim_type = ICLASS_SIM_MODE_FULL;
+    req->num_csns = 1;
+    req->send_reply = 0;
+    req->rfu = 0;
+    memcpy(req->csns, mem->data, ICLASS_CSN_SIZE);
+
+    clearCommandBuffer();
+    if(!SendCommandNG(CMD_HF_ICLASS_SIMULATE, sim, sizeof(sim))) goto done;
+
+    // The PM5 now emulates from its memory until it sees another command.
+    status = PM3_SUCCESS;
+    while(!(cancel && *cancel) && !proxmark5_frame_operation_cancelled())
+        furi_delay_ms(50);
+    SendCommandNG(CMD_BREAK_LOOP, NULL, 0);
+
+done:
+    free(mem);
+    free(reply);
+    return status;
+}
+
 static void iclass_save(const uint8_t* data) {
     // data holds g_iclass_dump_size bytes; save borrows it read-only.
     SavedTagRead tag = {.type = SavedTagIclass};
@@ -238,4 +291,5 @@ const SimpleReader simple_reader_iclass = {
     .data_size = ICLASS_DUMP_MAX,
     .read = iclass_read,
     .save = iclass_save,
+    .emulate = iclass_emulate,
 };

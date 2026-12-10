@@ -1,6 +1,7 @@
 #ifndef SIMPLE_READERS_H
 #define SIMPLE_READERS_H
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -12,6 +13,7 @@ typedef struct {
     char lines[SIMPLE_READER_MAX_LINES][SIMPLE_READER_LINE_SIZE];
     size_t line_count;
     uint8_t* data;
+    size_t data_len; // valid bytes in data; defaults to 0, set by readers that emulate
 } SimpleReaderResult;
 
 typedef struct {
@@ -22,6 +24,9 @@ typedef struct {
     size_t data_size;
     int (*read)(SimpleReaderResult* result);
     void (*save)(const uint8_t* data);
+    // Optional: emulate the read card through the PM5 until *cancel. NULL when
+    // the reader cannot emulate.
+    int (*emulate)(const uint8_t* data, size_t len, const volatile bool* cancel);
 } SimpleReader;
 
 extern const SimpleReader* const simple_readers[];
