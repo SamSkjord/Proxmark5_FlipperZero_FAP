@@ -91,8 +91,11 @@ the family in use takes memory. The FAP is about 46 KB zipped today.
 Reordered so iCLASS and MIFARE (both HF) come first.
 
 1. **Foundation.** Extend the `.pm5tag` record (and its save/load) to carry a
-   protocol name, a variable-size dump by pointer + length, and the new HF
-   types. A Saved list over the app's own folders. Add the host tests to CI.
+   variable-size dump by pointer + length, and the new HF types. *(done:
+   `SavedTagIclass` and `SavedTagMifareClassic` with an owned `dump`, plus
+   `saved_tag_read_free`, in `pages/saved_tag_read.{c,h}`; existing files stay
+   loadable. Host tests now run in CI.)* Still to do: a Saved list that shows
+   the new types' own icons, and reopening a dump into Emulate.
 2. **HF identify.** ISO 14443-A card typing from ATQA/SAK/ATS, shown on the
    HF 14a read screen. *(done: `readers/hf14a_type.c`,
    `tests/hf14a_type_test.py`, wired into `read_hf14a_page.c`.)* Then iCLASS

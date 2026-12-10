@@ -5,18 +5,48 @@
 #include <storage/storage.h>
 #include "saved_file_browser.h"
 #include "saved_tag_read.h"
+#include "proxmark5_alloc.h"
 
 #define TAG_READ_DIR      APP_DATA_PATH("tag-reads")
 #define TAG_READ_EXT      ".pm5tag"
 #define TAG_READ_TYPE     "Proxmark5 tag read"
 #define TAG_READ_VERSION  1U
-#define TAG_READ_FILE_MAX 1024U
+// A 4K MIFARE dump is 4096 bytes; as hex plus metadata a file stays well
+// under 16 KiB. The dump itself is capped separately.
+#define TAG_READ_FILE_MAX 16384U
+#define TAG_READ_DUMP_MAX 4096U
 
 static const char* const tag_types[] = {
     [SavedTagHf14a] = "HF 14A",
     [SavedTagHitag2] = "Hitag2",
     [SavedTagT5577] = "T5577",
+    [SavedTagIclass] = "iCLASS",
+    [SavedTagMifareClassic] = "MIFARE Classic",
 };
+
+void saved_tag_read_free(SavedTagRead* tag) {
+    if(tag && tag->dump) {
+        free(tag->dump);
+        tag->dump = NULL;
+        tag->dump_size = 0;
+    }
+}
+
+// Read a hex array of unknown length into a freshly allocated, record-owned
+// buffer. Rejects anything above the dump cap.
+static bool read_dump(FlipperFormat* file, SavedTagRead* tag) {
+    uint32_t count;
+    if(!flipper_format_get_value_count(file, "Data", &count)) return false;
+    if(count == 0 || count > TAG_READ_DUMP_MAX) return false;
+    tag->dump = proxmark5_try_alloc(count);
+    if(!tag->dump) return false;
+    if(!flipper_format_read_hex(file, "Data", tag->dump, count)) {
+        saved_tag_read_free(tag);
+        return false;
+    }
+    tag->dump_size = count;
+    return true;
+}
 
 static bool uid_length_valid(uint32_t length) {
     return length == 4 || length == 7 || length == 10;
@@ -63,6 +93,19 @@ static bool read_record(FlipperFormat* file, SavedTagRead* tag) {
     } else if(ok && furi_string_equal(value, tag_types[SavedTagT5577])) {
         tag->type = SavedTagT5577;
         ok = read_hex(file, "Block 0", tag->t5577_config, sizeof(tag->t5577_config));
+    } else if(ok && furi_string_equal(value, tag_types[SavedTagIclass])) {
+        tag->type = SavedTagIclass;
+        ok = read_hex(file, "CSN", tag->iclass.csn, sizeof(tag->iclass.csn)) &&
+             read_hex(file, "Config", tag->iclass.config, sizeof(tag->iclass.config));
+        // The memory dump is optional: an identity-only read omits it.
+        if(ok && flipper_format_key_exist(file, "Data")) ok = read_dump(file, tag);
+    } else if(ok && furi_string_equal(value, tag_types[SavedTagMifareClassic])) {
+        uint32_t blocks;
+        tag->type = SavedTagMifareClassic;
+        ok = read_card(file, &tag->mifare.card) &&
+             flipper_format_read_uint32(file, "Blocks", &blocks, 1) && blocks <= UINT16_MAX;
+        if(ok) tag->mifare.block_count = (uint16_t)blocks;
+        if(ok && flipper_format_key_exist(file, "Data")) ok = read_dump(file, tag);
     } else {
         ok = false;
     }
@@ -88,6 +131,26 @@ static bool write_record(FlipperFormat* file, const SavedTagRead* tag) {
         uint32_t uid = tag->hitag2_uid;
         const uint8_t bytes[] = {uid >> 24, uid >> 16, uid >> 8, uid};
         return flipper_format_write_hex(file, "UID", bytes, sizeof(bytes));
+    }
+    if(tag->type == SavedTagIclass) {
+        return flipper_format_write_hex(file, "CSN", tag->iclass.csn, sizeof(tag->iclass.csn)) &&
+               flipper_format_write_hex(
+                   file, "Config", tag->iclass.config, sizeof(tag->iclass.config)) &&
+               (tag->dump_size == 0 ||
+                flipper_format_write_hex(file, "Data", tag->dump, tag->dump_size));
+    }
+    if(tag->type == SavedTagMifareClassic) {
+        const iso14a_card_select_t* card = &tag->mifare.card;
+        uint32_t ats_len = card->ats_len;
+        uint32_t blocks = tag->mifare.block_count;
+        return flipper_format_write_hex(file, "UID", card->uid, card->uidlen) &&
+               flipper_format_write_hex(file, "ATQA", card->atqa, sizeof(card->atqa)) &&
+               flipper_format_write_hex(file, "SAK", &card->sak, 1) &&
+               flipper_format_write_uint32(file, "ATS length", &ats_len, 1) &&
+               (ats_len == 0 || flipper_format_write_hex(file, "ATS", card->ats, ats_len)) &&
+               flipper_format_write_uint32(file, "Blocks", &blocks, 1) &&
+               (tag->dump_size == 0 ||
+                flipper_format_write_hex(file, "Data", tag->dump, tag->dump_size));
     }
     return flipper_format_write_hex(file, "Block 0", tag->t5577_config, sizeof(tag->t5577_config));
 }
@@ -128,7 +191,9 @@ void saved_tag_read_save(const SavedTagRead* tag) {
     FuriString* dir = tag_directory(storage);
     FuriString* name = furi_string_alloc();
     bool saved = false;
-    if(dir && (tag->type != SavedTagHf14a || uid_length_valid(tag->hf14a.uidlen))) {
+    bool uid_ok = (tag->type != SavedTagHf14a || uid_length_valid(tag->hf14a.uidlen)) &&
+                  (tag->type != SavedTagMifareClassic || uid_length_valid(tag->mifare.card.uidlen));
+    if(dir && uid_ok) {
         storage_get_next_filename(
             storage, furi_string_get_cstr(dir), tag_types[tag->type], TAG_READ_EXT, name, 20);
         furi_string_cat_printf(dir, "/%s" TAG_READ_EXT, furi_string_get_cstr(name));
@@ -171,6 +236,21 @@ static void format_tag(FuriString* text, const SavedTagRead* tag) {
         }
     } else if(tag->type == SavedTagHitag2) {
         furi_string_cat_printf(text, "UID: %08lX", (unsigned long)tag->hitag2_uid);
+    } else if(tag->type == SavedTagIclass) {
+        furi_string_cat_str(text, "CSN: ");
+        for(size_t i = 0; i < sizeof(tag->iclass.csn); ++i)
+            furi_string_cat_printf(text, "%02X", tag->iclass.csn[i]);
+        if(tag->dump_size)
+            furi_string_cat_printf(text, "\nDump: %lu bytes", (unsigned long)tag->dump_size);
+    } else if(tag->type == SavedTagMifareClassic) {
+        const iso14a_card_select_t* card = &tag->mifare.card;
+        furi_string_cat_str(text, "UID: ");
+        for(size_t i = 0; i < card->uidlen; ++i)
+            furi_string_cat_printf(text, "%02X", card->uid[i]);
+        furi_string_cat_printf(text, "\nSAK: %02X", card->sak);
+        furi_string_cat_printf(text, "\nBlocks: %u", tag->mifare.block_count);
+        if(tag->dump_size)
+            furi_string_cat_printf(text, "\nDump: %lu bytes", (unsigned long)tag->dump_size);
     } else {
         const uint8_t* config = tag->t5577_config;
         furi_string_cat_printf(
@@ -199,6 +279,7 @@ bool saved_tag_read_browse(FuriString* text) {
                 format_tag(text, &tag);
             else
                 dialog_message_show_storage_error(dialogs, "Invalid PM5 tag file");
+            saved_tag_read_free(&tag);
         }
         furi_string_free(selected);
         furi_string_free(dir);
