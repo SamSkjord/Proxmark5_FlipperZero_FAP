@@ -5,15 +5,19 @@
 #include "proxmark5_frame.h"
 #include "simple_readers.h"
 
-#define ICLASS_CSN_SIZE     8U
-#define ICLASS_CONFIG_SIZE  8U
-#define ICLASS_DATA_SIZE    (ICLASS_CSN_SIZE + ICLASS_CONFIG_SIZE)
-#define ICLASS_TIMEOUT_MS   2000
+#define ICLASS_CSN_SIZE    8U
+#define ICLASS_CONFIG_SIZE 8U
+// The reader reply carries the public picopass header: six 8-byte blocks
+// (CSN, config, e-purse, key_d, key_c, AIA). The two key blocks are
+// write-only and read back as 0xFF, so this is the card's public memory.
+#define ICLASS_HEADER_SIZE ((uint32_t)sizeof(picopass_hdr_t))
+#define ICLASS_EPURSE_OFF  (ICLASS_CSN_SIZE + ICLASS_CONFIG_SIZE)
+#define ICLASS_TIMEOUT_MS  2000
 
-// Read an iCLASS / PicoPass card's serial number and config block over the
-// PM5 HF field. Returns PM3_SUCCESS with csn/config filled, PM3_ENODATA when
-// no card answered, PM3_ETIMEOUT on a link stall, or another PM3_E* on error.
-static int iclass_read_csn(uint8_t csn[ICLASS_CSN_SIZE], uint8_t config[ICLASS_CONFIG_SIZE]) {
+// Select an iCLASS / PicoPass card over the PM5 HF field and copy its public
+// header (ICLASS_HEADER_SIZE bytes). Returns PM3_SUCCESS, PM3_ENODATA when no
+// card answered, PM3_ETIMEOUT on a link stall, or another PM3_E* on error.
+static int iclass_read_header(uint8_t* header) {
     iclass_card_select_t req = {
         .flags = FLAG_ICLASS_READER_INIT | FLAG_ICLASS_READER_CLEARTRACE | FLAG_ICLASS_READER_AIA,
         .page = 0,
@@ -35,37 +39,35 @@ static int iclass_read_csn(uint8_t csn[ICLASS_CSN_SIZE], uint8_t config[ICLASS_C
     uint8_t zero[ICLASS_CSN_SIZE] = {0};
     if(memcmp(resp->header.hdr.csn, zero, ICLASS_CSN_SIZE) == 0) return PM3_ENODATA;
 
-    memcpy(csn, resp->header.hdr.csn, ICLASS_CSN_SIZE);
-    memcpy(config, &resp->header.hdr.conf, ICLASS_CONFIG_SIZE);
+    memcpy(header, &resp->header.hdr, ICLASS_HEADER_SIZE);
     return PM3_SUCCESS;
 }
 
+static void iclass_hex_line(char* line, const char* label, const uint8_t* bytes, size_t count) {
+    int n = snprintf(line, SIMPLE_READER_LINE_SIZE, "%s", label);
+    for(size_t i = 0; i < count && n < (int)SIMPLE_READER_LINE_SIZE - 2; i++)
+        n += snprintf(line + n, SIMPLE_READER_LINE_SIZE - n, "%02X", bytes[i]);
+}
+
 static int iclass_read(SimpleReaderResult* result) {
-    uint8_t csn[ICLASS_CSN_SIZE];
-    uint8_t config[ICLASS_CONFIG_SIZE];
-    int status = iclass_read_csn(csn, config);
+    int status = iclass_read_header(result->data);
     if(status != PM3_SUCCESS) return status;
 
-    memcpy(result->data, csn, ICLASS_CSN_SIZE);
-    memcpy(result->data + ICLASS_CSN_SIZE, config, ICLASS_CONFIG_SIZE);
-
-    char* line = result->lines[0];
-    int n = snprintf(line, SIMPLE_READER_LINE_SIZE, "CSN: ");
-    for(size_t i = 0; i < ICLASS_CSN_SIZE && n < (int)SIMPLE_READER_LINE_SIZE - 2; i++)
-        n += snprintf(line + n, SIMPLE_READER_LINE_SIZE - n, "%02X", csn[i]);
-
-    line = result->lines[1];
-    n = snprintf(line, SIMPLE_READER_LINE_SIZE, "Cfg: ");
-    for(size_t i = 0; i < ICLASS_CONFIG_SIZE && n < (int)SIMPLE_READER_LINE_SIZE - 2; i++)
-        n += snprintf(line + n, SIMPLE_READER_LINE_SIZE - n, "%02X", config[i]);
-    result->line_count = 2;
+    const uint8_t* h = result->data;
+    iclass_hex_line(result->lines[0], "CSN: ", h, ICLASS_CSN_SIZE);
+    iclass_hex_line(result->lines[1], "Cfg: ", h + ICLASS_CSN_SIZE, ICLASS_CONFIG_SIZE);
+    iclass_hex_line(result->lines[2], "ePrs: ", h + ICLASS_EPURSE_OFF, 8);
+    result->line_count = 3;
     return PM3_SUCCESS;
 }
 
 static void iclass_save(const uint8_t* data) {
+    // data is the ICLASS_HEADER_SIZE-byte header; save borrows it read-only.
     SavedTagRead tag = {.type = SavedTagIclass};
     memcpy(tag.iclass.csn, data, ICLASS_CSN_SIZE);
     memcpy(tag.iclass.config, data + ICLASS_CSN_SIZE, ICLASS_CONFIG_SIZE);
+    tag.dump = (uint8_t*)data;
+    tag.dump_size = ICLASS_HEADER_SIZE;
     saved_tag_read_save(&tag);
 }
 
@@ -74,7 +76,7 @@ const SimpleReader simple_reader_iclass = {
     .prompt = "Hold tag to PM5 HF coil",
     .no_data = "No iCLASS card",
     .no_data_hint = "Move tag closer",
-    .data_size = ICLASS_DATA_SIZE,
+    .data_size = ICLASS_HEADER_SIZE,
     .read = iclass_read,
     .save = iclass_save,
 };

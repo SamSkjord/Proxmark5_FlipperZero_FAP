@@ -240,8 +240,18 @@ static void format_tag(FuriString* text, const SavedTagRead* tag) {
         furi_string_cat_str(text, "CSN: ");
         for(size_t i = 0; i < sizeof(tag->iclass.csn); ++i)
             furi_string_cat_printf(text, "%02X", tag->iclass.csn[i]);
-        if(tag->dump_size)
-            furi_string_cat_printf(text, "\nDump: %lu bytes", (unsigned long)tag->dump_size);
+        furi_string_cat_str(text, "\nCfg: ");
+        for(size_t i = 0; i < sizeof(tag->iclass.config); ++i)
+            furi_string_cat_printf(text, "%02X", tag->iclass.config[i]);
+        // A saved public header holds the e-purse (block 2) and AIA (block 5).
+        if(tag->dump_size >= 48) {
+            furi_string_cat_str(text, "\nePurse: ");
+            for(size_t i = 16; i < 24; ++i)
+                furi_string_cat_printf(text, "%02X", tag->dump[i]);
+            furi_string_cat_str(text, "\nAIA: ");
+            for(size_t i = 40; i < 48; ++i)
+                furi_string_cat_printf(text, "%02X", tag->dump[i]);
+        }
     } else if(tag->type == SavedTagMifareClassic) {
         const iso14a_card_select_t* card = &tag->mifare.card;
         furi_string_cat_str(text, "UID: ");
