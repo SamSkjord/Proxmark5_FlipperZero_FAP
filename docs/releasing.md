@@ -12,6 +12,7 @@ the catalog.
 | --- | --- |
 | OFW | release, dev |
 | Momentum | release, dev |
+| Unleashed | release, dev |
 
 The FAPs are uploaded as Actions artifacts. They need a GitHub login and
 expire after 90 days, so they're for checking a build, not for testers. The
@@ -42,8 +43,8 @@ never do. Both ways below need write access to this repo.
    - `ufbt lint` passes;
    - the catalog's own bundle check passes on a manifest for this commit
      (README and changelog rules, screenshots, catalog build).
-4. It then builds for OFW release, OFW rc, Momentum release and Momentum
-   dev, and creates a GitHub release named after the tag with one FAP per
+4. It then builds for OFW release, OFW rc, Momentum release, Momentum dev,
+   Unleashed release and Unleashed dev, and creates a GitHub release named after the tag with one FAP per
    firmware, the catalog `manifest.yml` and notes generated from the merged
    PRs.
 5. A tag with a `-` (`v1.0-rc1`) makes a pre-release. A plain tag (`v1.0`)
@@ -63,7 +64,7 @@ The catalog is updated by hand, one PR per version, to
 [flipper-application-catalog](https://github.com/flipperdevices/flipper-application-catalog).
 It stores only a `manifest.yml` that points at a commit in this repo, and
 builds that commit itself against the OFW release and rc SDKs. Momentum
-users install from GitHub releases.
+and Unleashed users install from GitHub releases.
 
 For each version:
 

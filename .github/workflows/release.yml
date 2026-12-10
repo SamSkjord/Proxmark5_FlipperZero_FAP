@@ -102,6 +102,12 @@ jobs:
           - fw: mntm-dev
             sdk-channel: dev
             sdk-index-url: https://up.momentum-fw.dev/firmware/directory.json
+          - fw: unlshd-release
+            sdk-channel: release
+            sdk-index-url: https://up.unleashedflip.com/directory.json
+          - fw: unlshd-dev
+            sdk-channel: dev
+            sdk-index-url: https://up.unleashedflip.com/directory.json
     name: "Build for ${{ matrix.fw }}"
     steps:
       - name: Checkout
