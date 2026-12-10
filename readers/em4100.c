@@ -72,10 +72,13 @@ static int decode_em(uint8_t* const* samples, size_t count, uint8_t id[EM4100_ID
     const int span = percentile(histogram, count * 9 / 10) - bottom;
     if(span < 8) return PM3_ENODATA;
 
+    // The RF/32 and RF/16 variants follow EM4100 in every firmware's enum, but
+    // Unleashed names them LFRFIDProtocolEM4100_32/_16 where OFW and Momentum
+    // use LFRFIDProtocolEM410032/16, so index them from EM4100.
     const ProtocolBase* modes[] = {
         lfrfid_protocols[LFRFIDProtocolEM4100],
-        lfrfid_protocols[LFRFIDProtocolEM410032],
-        lfrfid_protocols[LFRFIDProtocolEM410016],
+        lfrfid_protocols[LFRFIDProtocolEM4100 + 1],
+        lfrfid_protocols[LFRFIDProtocolEM4100 + 2],
     };
     bool found = false;
     for(int step = 1; step <= 5; step++) {
