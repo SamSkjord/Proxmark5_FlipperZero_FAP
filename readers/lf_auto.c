@@ -27,9 +27,23 @@ static int percentile(const uint16_t histogram[256], size_t rank) {
     return 255;
 }
 
+// Distinct (protocol, data) results remembered within one pass. With every
+// LF decoder loaded at once, other protocols' partial decodes interleave
+// between the real tag's frames, so a match cannot require two *consecutive*
+// identical reads the way the single-protocol EM4100 reader could. Instead we
+// remember each result and accept one the second time it decodes identically,
+// which a repeating tag does and stray decodes rarely do.
+#define LF_AUTO_SEEN_MAX 16U
+
+typedef struct {
+    ProtocolId proto;
+    size_t size;
+    uint8_t data[LF_AUTO_DATA_MAX];
+} LfSeen;
+
 // Feed one threshold/polarity pass of the capture into every loaded decoder.
-// Accepts a protocol only when the same protocol and data decode twice in a
-// row, the way a valid LF tag repeats its frame. Returns true on a match.
+// Returns true and fills `match` on the first result seen decode identically
+// twice.
 static bool decode_pass(
     ProtocolDict* dict,
     uint8_t* const* samples,
@@ -41,9 +55,8 @@ static bool decode_pass(
     protocol_dict_decoders_start(dict);
     bool level = samples[0][0] >= upper;
     size_t last_edge = 0;
-    ProtocolId candidate_proto = PROTOCOL_NO;
-    uint8_t candidate[LF_AUTO_DATA_MAX];
-    size_t candidate_size = 0;
+    LfSeen seen[LF_AUTO_SEEN_MAX];
+    size_t seen_count = 0;
 
     for(size_t i = 1; i < count; i++) {
         uint8_t value = sample_at(samples, i);
@@ -59,20 +72,23 @@ static bool decode_pass(
         uint8_t current[LF_AUTO_DATA_MAX];
         protocol_dict_get_data(dict, proto, current, size);
 
-        if(proto != candidate_proto || size != candidate_size ||
-           memcmp(current, candidate, size) != 0) {
-            candidate_proto = proto;
-            candidate_size = size;
-            memcpy(candidate, current, size);
-            continue;
+        for(size_t s = 0; s < seen_count; s++) {
+            if(seen[s].proto != proto || seen[s].size != size ||
+               memcmp(seen[s].data, current, size) != 0)
+                continue;
+            const char* name = protocol_dict_get_name(dict, proto);
+            strncpy(match->name, name, LF_AUTO_NAME_MAX - 1);
+            match->name[LF_AUTO_NAME_MAX - 1] = '\0';
+            memcpy(match->data, current, size);
+            match->data_size = size;
+            return true;
         }
-
-        const char* name = protocol_dict_get_name(dict, proto);
-        strncpy(match->name, name, LF_AUTO_NAME_MAX - 1);
-        match->name[LF_AUTO_NAME_MAX - 1] = '\0';
-        memcpy(match->data, current, size);
-        match->data_size = size;
-        return true;
+        if(seen_count < LF_AUTO_SEEN_MAX) {
+            seen[seen_count].proto = proto;
+            seen[seen_count].size = size;
+            memcpy(seen[seen_count].data, current, size);
+            seen_count++;
+        }
     }
     return false;
 }
