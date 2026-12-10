@@ -104,7 +104,8 @@ Reordered so iCLASS and MIFARE (both HF) come first.
    CSN + config read on the first try. Now also reads the public header
    (e-purse + AIA) and saves it as a 48-byte dump, and attempts a full dump
    with the default key via `CMD_HF_ICLASS_DUMP`, falling back to the public
-   header when the card is keyed differently)*.
+   header when the card is keyed differently. Confirmed on hardware: a 2K card
+   dumped all 32 blocks on the default key, saved and reopened)*.
 3. **Auto.** One button that runs the HF checks, then the LF checks, and shows
    the first match with Save and Emulate. HF: 14a (typed), iCLASS, then ISO
    15693, 14443-B, LEGIC, FeliCa. LF: one capture against all of the Flipper's
