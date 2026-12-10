@@ -100,7 +100,8 @@ Reordered so iCLASS and MIFARE (both HF) come first.
 3. **Auto.** One button that runs the HF checks, then the LF checks, and shows
    the first match with Save and Emulate. HF: 14a (typed), iCLASS, then ISO
    15693, 14443-B, LEGIC, FeliCa. LF: one capture against all of the Flipper's
-   LF decoders, then Hitag2, T5577, EM4x50.
+   LF decoders *(done as the "LF Search" reader, `readers/lf_auto.c`)*, then
+   Hitag2, T5577, EM4x50.
 4. **Emulate.** ISO 14443-A UID, MIFARE Classic/Ultralight from a dump
    (`CMD_HF_MIFARE_EML_MEMSET` + `CMD_HF_MIFARE_SIMULATE`), iCLASS
    (`CMD_HF_ICLASS_SIMULATE`), then LF (EM4100, HID, Indala and the rest).
